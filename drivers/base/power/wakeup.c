@@ -529,8 +529,93 @@ static bool wakeup_source_not_registered(struct wakeup_source *ws)
  * core of the event by incrementing the counter of of wakeup events being
  * processed.
  */
+
+/* Boeffla Wakelock Blocker */
+#include <linux/miscdevice.h>
+#include <linux/mutex.h>
+
+#define BOEFFLA_WL_BUF_LEN 4096
+static char boeffla_wl_list[BOEFFLA_WL_BUF_LEN] = "";
+static DEFINE_MUTEX(boeffla_wl_lock);
+
+static bool boeffla_wakelock_blocked(const char *name)
+{
+	char *p, *tok;
+	size_t nlen;
+	bool blocked = false;
+
+	if (!name || !boeffla_wl_list[0])
+		return false;
+
+	nlen = strlen(name);
+	p = boeffla_wl_list;
+	while ((tok = strchr(p, ';')) != NULL) {
+		if ((size_t)(tok - p) == nlen && !strncmp(p, name, nlen)) {
+			blocked = true;
+			break;
+		}
+		p = tok + 1;
+	}
+	if (!blocked && *p && !strcmp(p, name))
+		blocked = true;
+
+	return blocked;
+}
+
+static ssize_t boeffla_wl_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	ssize_t ret;
+
+	mutex_lock(&boeffla_wl_lock);
+	ret = scnprintf(buf, PAGE_SIZE, "%s\n", boeffla_wl_list);
+	mutex_unlock(&boeffla_wl_lock);
+	return ret;
+}
+
+static ssize_t boeffla_wl_store(struct device *dev,
+				struct device_attribute *attr,
+				const char *buf, size_t count)
+{
+	size_t len = min(count, (size_t)(BOEFFLA_WL_BUF_LEN - 1));
+
+	mutex_lock(&boeffla_wl_lock);
+	memcpy(boeffla_wl_list, buf, len);
+	boeffla_wl_list[len] = '\0';
+	while (len > 0 && (boeffla_wl_list[len - 1] == '\n' ||
+			   boeffla_wl_list[len - 1] == '\r' ||
+			   boeffla_wl_list[len - 1] == ' '))
+		boeffla_wl_list[--len] = '\0';
+	mutex_unlock(&boeffla_wl_lock);
+	return count;
+}
+
+static DEVICE_ATTR(wakelock_blocker, 0644, boeffla_wl_show, boeffla_wl_store);
+
+static struct miscdevice boeffla_wl_device = {
+	.minor = MISC_DYNAMIC_MINOR,
+	.name = "boeffla_wakelock_blocker",
+};
+
+static int __init boeffla_wl_init(void)
+{
+	int ret = misc_register(&boeffla_wl_device);
+
+	if (ret)
+		return ret;
+	ret = device_create_file(boeffla_wl_device.this_device,
+				 &dev_attr_wakelock_blocker);
+	if (ret)
+		misc_deregister(&boeffla_wl_device);
+	return ret;
+}
+late_initcall(boeffla_wl_init);
+/* End Boeffla Wakelock Blocker */
+
 static void wakeup_source_activate(struct wakeup_source *ws)
 {
+	if (boeffla_wakelock_blocked(ws->name))
+		return;
 	unsigned int cec;
 
 	if (WARN_ONCE(wakeup_source_not_registered(ws),

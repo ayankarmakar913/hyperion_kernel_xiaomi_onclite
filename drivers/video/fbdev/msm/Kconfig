@@ -143,4 +143,11 @@ config FB_MSM_MDSS_FRC_DEBUG
 	statistics and check whether its output pattern matches expected
 	cadence.
 
+config KCAL_CTRL
+	bool "KCAL display color control"
+	depends on FB_MSM_MDSS
+	default y
+	help
+	  Exposes /sys/devices/platform/kcal_ctrl.0/ for RGB, sat, val, cont, hue.
+
 endif

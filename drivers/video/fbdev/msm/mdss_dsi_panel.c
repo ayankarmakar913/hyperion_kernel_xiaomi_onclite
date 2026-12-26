@@ -883,12 +883,22 @@ extern int  first_ce_state,first_cabc_state,first_srgb_state,first_cabc_movie_st
 extern int mdss_first_set_feature(struct mdss_panel_data *pdata,int first_ce_state,int first_cabc_state,int first_srgb_state,
                                                                                    int first_cabc_movie_state,int first_cabc_still_state);
 extern bool first_set_bl;
+
+/* Backlight Dimmer */
+static bool backlight_dimmer;
+module_param_named(backlight_dimmer, backlight_dimmer, bool, 0664);
+static unsigned int backlight_min = 10;
+module_param_named(backlight_min, backlight_min, uint, 0664);
+
 static void mdss_dsi_panel_bl_ctrl(struct mdss_panel_data *pdata,
 							u32 bl_level)
 {
 	struct mdss_dsi_ctrl_pdata *ctrl_pdata = NULL;
 	struct mdss_dsi_ctrl_pdata *sctrl = NULL;
 	static u32 old_bl_level = 0;
+
+	if (backlight_dimmer && bl_level > 0 && bl_level < backlight_min)
+		bl_level = (bl_level * backlight_min) / (backlight_min + 10);
 
 	if (pdata == NULL) {
 		pr_err("%s: Invalid input data\n", __func__);

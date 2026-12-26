@@ -7604,3 +7604,101 @@ static int pp_ppb_setup(struct mdss_mdp_mixer *mixer)
 	}
 	return ret;
 }
+
+
+/* KCAL display color control hook */
+#ifdef CONFIG_KCAL_CTRL
+static struct mdp_pcc_data_v1_7 kcal_pcc_payload;
+static struct mdp_pa_data_v1_7 kcal_pa_payload;
+
+int mdss_mdp_pp_kcal_update(int enable, int red, int green, int blue,
+			    int invert, int sat, int val, int cont, int hue)
+{
+	struct mdp_pcc_cfg_data *pcc_cfg;
+	struct mdp_pa_v2_cfg_data *pa_cfg;
+	u32 rr, gg, bb, cc;
+
+	if (!mdss_pp_res)
+		return -ENODEV;
+
+	mutex_lock(&mdss_pp_mutex);
+
+	pcc_cfg = &mdss_pp_res->pcc_disp_cfg[0];
+	pa_cfg = &mdss_pp_res->pa_v2_disp_cfg[0];
+
+	if (!enable) {
+		pcc_cfg->ops = MDP_PP_OPS_DISABLE;
+		pa_cfg->flags = MDP_PP_OPS_DISABLE;
+		mdss_pp_res->pp_disp_flags[0] |=
+			PP_FLAGS_DIRTY_PCC | PP_FLAGS_DIRTY_PA;
+		mutex_unlock(&mdss_pp_mutex);
+		return 0;
+	}
+
+	if (invert) {
+		rr = ((u32)(-(red << 7))) & 0x3FFFF;
+		gg = ((u32)(-(green << 7))) & 0x3FFFF;
+		bb = ((u32)(-(blue << 7))) & 0x3FFFF;
+		cc = 0x7FFF;
+	} else {
+		rr = ((u32)(red << 7)) & 0x3FFFF;
+		gg = ((u32)(green << 7)) & 0x3FFFF;
+		bb = ((u32)(blue << 7)) & 0x3FFFF;
+		cc = 0;
+	}
+
+	memset(pcc_cfg, 0, sizeof(*pcc_cfg));
+	pcc_cfg->block = MDP_LOGICAL_BLOCK_DISP_0;
+	pcc_cfg->ops = MDP_PP_OPS_ENABLE | MDP_PP_OPS_WRITE;
+
+	if (pp_ops[PCC].pp_set_config) {
+		memset(&kcal_pcc_payload, 0, sizeof(kcal_pcc_payload));
+		kcal_pcc_payload.r.r = rr;
+		kcal_pcc_payload.r.c = cc;
+		kcal_pcc_payload.g.g = gg;
+		kcal_pcc_payload.g.c = cc;
+		kcal_pcc_payload.b.b = bb;
+		kcal_pcc_payload.b.c = cc;
+		pcc_cfg->version = mdp_pcc_v1_7;
+		pcc_cfg->cfg_payload = &kcal_pcc_payload;
+	} else {
+		pcc_cfg->r.r = rr;
+		pcc_cfg->r.c = cc;
+		pcc_cfg->g.g = gg;
+		pcc_cfg->g.c = cc;
+		pcc_cfg->b.b = bb;
+		pcc_cfg->b.c = cc;
+	}
+
+	if (pp_ops[PA].pp_set_config) {
+		memset(pa_cfg, 0, sizeof(*pa_cfg));
+		memset(&kcal_pa_payload, 0, sizeof(kcal_pa_payload));
+		pa_cfg->version = mdp_pa_v1_7;
+		pa_cfg->block = MDP_LOGICAL_BLOCK_DISP_0;
+		pa_cfg->flags = MDP_PP_OPS_ENABLE | MDP_PP_OPS_WRITE |
+				MDP_PP_PA_HUE_ENABLE | MDP_PP_PA_SAT_ENABLE |
+				MDP_PP_PA_VAL_ENABLE | MDP_PP_PA_CONT_ENABLE;
+		kcal_pa_payload.mode = MDP_PP_PA_HUE_MASK |
+				       MDP_PP_PA_SAT_MASK |
+				       MDP_PP_PA_VAL_MASK |
+				       MDP_PP_PA_CONT_MASK;
+		if (sat == 128)
+			kcal_pa_payload.mode |= MDP_PP_PA_SAT_ZERO_EXP_EN;
+		kcal_pa_payload.global_hue_adj = (u32)(hue & 0xFFF);
+		kcal_pa_payload.global_sat_adj =
+			(u32)((sat == 128 ? 0 : sat - 255) & 0xFFFF);
+		kcal_pa_payload.global_val_adj =
+			(u32)((val - 255) & 0xFF);
+		kcal_pa_payload.global_cont_adj =
+			(u32)((cont - 255) & 0xFF);
+		pa_cfg->cfg_payload = &kcal_pa_payload;
+		mdss_pp_res->pp_disp_flags[0] |= PP_FLAGS_DIRTY_PA;
+	}
+
+	mdss_pp_res->pp_disp_flags[0] |= PP_FLAGS_DIRTY_PCC;
+	mutex_unlock(&mdss_pp_mutex);
+	return 0;
+}
+EXPORT_SYMBOL(mdss_mdp_pp_kcal_update);
+#endif /* CONFIG_KCAL_CTRL */
+/* End KCAL hook */
