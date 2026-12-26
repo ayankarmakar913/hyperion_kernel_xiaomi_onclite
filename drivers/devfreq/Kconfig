@@ -257,4 +257,11 @@ config DEVFREQ_SPDM
 
 source "drivers/devfreq/event/Kconfig"
 
+config ADRENO_IDLER
+	bool "Adreno Idler"
+	default y
+	depends on DEVFREQ_GOV_QCOM_ADRENO_TZ
+	help
+	  Drops Adreno GPU frequency to idle faster.
+
 endif # PM_DEVFREQ
