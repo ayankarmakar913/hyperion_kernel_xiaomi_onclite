@@ -45,6 +45,170 @@
 #define MAX_ON_DEMAND_DIG_SUPPLY_NAME_LENGTH 64
 #define CODEC_DT_MAX_PROP_SIZE 40
 
+
+/* Sound Control (/sys/kernel/sound_control/) */
+static struct snd_soc_codec *sc_codec;
+static int sc_hp_l;
+static int sc_hp_r;
+static int sc_spk;
+static int sc_ear;
+static int sc_mic;
+static int sc_cam_mic;
+
+static int sc_clamp_s8(int val)
+{
+	if (val < -84)
+		return -84;
+	if (val > 40)
+		return 40;
+	return val;
+}
+
+static void sc_apply_gain(unsigned int reg, int gain)
+{
+	if (!sc_codec)
+		return;
+	snd_soc_write(sc_codec, reg, (u8)sc_clamp_s8(gain));
+}
+
+static ssize_t sc_hp_show(struct kobject *kobj, struct kobj_attribute *attr,
+			  char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d %d\n", sc_hp_l, sc_hp_r);
+}
+
+static ssize_t sc_hp_store(struct kobject *kobj, struct kobj_attribute *attr,
+			   const char *buf, size_t count)
+{
+	int l, r;
+
+	if (sscanf(buf, "%d %d", &l, &r) == 2) {
+		sc_hp_l = clamp(l, -40, 20);
+		sc_hp_r = clamp(r, -40, 20);
+	} else if (kstrtoint(buf, 10, &l) == 0) {
+		sc_hp_l = sc_hp_r = clamp(l, -40, 20);
+	} else {
+		return -EINVAL;
+	}
+	sc_apply_gain(MSM89XX_CDC_CORE_RX1_VOL_CTL_B2_CTL, sc_hp_l);
+	sc_apply_gain(MSM89XX_CDC_CORE_RX2_VOL_CTL_B2_CTL, sc_hp_r);
+	return count;
+}
+
+static ssize_t sc_spk_show(struct kobject *kobj, struct kobj_attribute *attr,
+			   char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", sc_spk);
+}
+
+static ssize_t sc_spk_store(struct kobject *kobj, struct kobj_attribute *attr,
+			    const char *buf, size_t count)
+{
+	int v;
+
+	if (kstrtoint(buf, 10, &v))
+		return -EINVAL;
+	sc_spk = clamp(v, -40, 20);
+	sc_apply_gain(MSM89XX_CDC_CORE_RX3_VOL_CTL_B2_CTL, sc_spk);
+	return count;
+}
+
+static ssize_t sc_ear_show(struct kobject *kobj, struct kobj_attribute *attr,
+			   char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", sc_ear);
+}
+
+static ssize_t sc_ear_store(struct kobject *kobj, struct kobj_attribute *attr,
+			    const char *buf, size_t count)
+{
+	int v;
+
+	if (kstrtoint(buf, 10, &v))
+		return -EINVAL;
+	sc_ear = clamp(v, -40, 20);
+	sc_apply_gain(MSM89XX_CDC_CORE_RX1_VOL_CTL_B2_CTL, sc_ear);
+	return count;
+}
+
+static ssize_t sc_mic_show(struct kobject *kobj, struct kobj_attribute *attr,
+			   char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", sc_mic);
+}
+
+static ssize_t sc_mic_store(struct kobject *kobj, struct kobj_attribute *attr,
+			    const char *buf, size_t count)
+{
+	int v;
+
+	if (kstrtoint(buf, 10, &v))
+		return -EINVAL;
+	sc_mic = clamp(v, -40, 20);
+	sc_apply_gain(MSM89XX_CDC_CORE_TX1_VOL_CTL_GAIN, sc_mic);
+	return count;
+}
+
+static ssize_t sc_cam_mic_show(struct kobject *kobj,
+			       struct kobj_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", sc_cam_mic);
+}
+
+static ssize_t sc_cam_mic_store(struct kobject *kobj,
+				struct kobj_attribute *attr,
+				const char *buf, size_t count)
+{
+	int v;
+
+	if (kstrtoint(buf, 10, &v))
+		return -EINVAL;
+	sc_cam_mic = clamp(v, -40, 20);
+	sc_apply_gain(MSM89XX_CDC_CORE_TX2_VOL_CTL_GAIN, sc_cam_mic);
+	sc_apply_gain(MSM89XX_CDC_CORE_TX3_VOL_CTL_GAIN, sc_cam_mic);
+	return count;
+}
+
+static struct kobj_attribute sc_hp_attr =
+	__ATTR(headphone_gain, 0644, sc_hp_show, sc_hp_store);
+static struct kobj_attribute sc_spk_attr =
+	__ATTR(speaker_gain, 0644, sc_spk_show, sc_spk_store);
+static struct kobj_attribute sc_ear_attr =
+	__ATTR(earpiece_gain, 0644, sc_ear_show, sc_ear_store);
+static struct kobj_attribute sc_mic_attr =
+	__ATTR(mic_gain, 0644, sc_mic_show, sc_mic_store);
+static struct kobj_attribute sc_cam_mic_attr =
+	__ATTR(cam_mic_gain, 0644, sc_cam_mic_show, sc_cam_mic_store);
+
+static struct attribute *sc_attrs[] = {
+	&sc_hp_attr.attr,
+	&sc_spk_attr.attr,
+	&sc_ear_attr.attr,
+	&sc_mic_attr.attr,
+	&sc_cam_mic_attr.attr,
+	NULL,
+};
+
+static struct attribute_group sc_attr_group = {
+	.attrs = sc_attrs,
+};
+
+static struct kobject *sc_kobj;
+
+static void sc_init_sysfs(void)
+{
+	if (sc_kobj)
+		return;
+	sc_kobj = kobject_create_and_add("sound_control", kernel_kobj);
+	if (!sc_kobj)
+		return;
+	if (sysfs_create_group(sc_kobj, &sc_attr_group))
+		pr_err("sound_control: failed to create sysfs group\n");
+	else
+		pr_info("sound_control: initialized\n");
+}
+/* End Sound Control */
+
 static unsigned long rx_digital_gain_reg[] = {
 	MSM89XX_CDC_CORE_RX1_VOL_CTL_B2_CTL,
 	MSM89XX_CDC_CORE_RX2_VOL_CTL_B2_CTL,
@@ -382,6 +546,12 @@ static int msm_dig_cdc_codec_enable_interpolator(struct snd_soc_dapm_widget *w,
 				  snd_soc_read(codec,
 				  rx_digital_gain_reg[w->shift])
 				  );
+		if (w->shift == 0 && sc_hp_l)
+			snd_soc_write(codec, MSM89XX_CDC_CORE_RX1_VOL_CTL_B2_CTL, (u8)sc_clamp_s8(sc_hp_l));
+		else if (w->shift == 1 && sc_hp_r)
+			snd_soc_write(codec, MSM89XX_CDC_CORE_RX2_VOL_CTL_B2_CTL, (u8)sc_clamp_s8(sc_hp_r));
+		else if (w->shift == 2 && sc_spk)
+			snd_soc_write(codec, MSM89XX_CDC_CORE_RX3_VOL_CTL_B2_CTL, (u8)sc_clamp_s8(sc_spk));
 		break;
 	case SND_SOC_DAPM_POST_PMD:
 		msm_dig_cdc_codec_config_compander(codec, w->shift, event);
@@ -1342,6 +1512,8 @@ static int msm_dig_cdc_soc_probe(struct snd_soc_codec *codec)
 	int i, ret;
 
 	msm_dig_cdc->codec = codec;
+	sc_codec = codec;
+	sc_init_sysfs();
 	snd_soc_add_codec_controls(codec, compander_kcontrols,
 			ARRAY_SIZE(compander_kcontrols));
 
