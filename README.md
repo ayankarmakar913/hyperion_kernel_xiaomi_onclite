@@ -27,14 +27,14 @@ Custom **Linux 4.9.337** kernel source tree for **Xiaomi Redmi 7 / Y3 (`onclite`
 
 ## Overclock Profiles
 
-The 4 overclock profiles (`safe`, `high`, `max`, `ultra`) are applied cleanly at build time via `patch_oc_tier2.py` in [ayankarmakar913/onclite-oc](https://github.com/ayankarmakar913/onclite-oc).
+CPU is kept at **stock `1.8048 GHz` (`1804800 kHz`, no CPU overclock)** on both Cluster 0 and Cluster 1 across all 4 profiles (SDM632 clusters are hardware-clamped at `1804.8 MHz`). GPU overclocking is applied at build time via `apply_oc.py` (`GPLL3` divide-by-2, corner `7`, VCO `1.0–2.0 GHz` untouched):
 
-| Profile | Little (`cpu0–3`) | Big (`cpu4–7`) | GPU (Adreno 506) |
-| :--- | :--- | :--- | :--- |
-| `safe` | `1.8048 GHz` | `2.016 GHz` | `725 MHz` |
-| `high` | `1.8048 GHz` | `2.208 GHz` | `800 MHz` |
-| `max` | `2.016 GHz` | `2.208 GHz` | `825 MHz` |
-| `ultra` | `2.208 GHz` | `2.208 GHz` | `825 MHz` |
+| Profile | CPU (`cpu0–7`) | GPU (Adreno 506) | `GPLL3` Rate | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `safe` | `1.8048 GHz` (stock) | `800 MHz` (+10.3%) | `1.60 GHz` | Recommended safe daily OC |
+| `high` | `1.8048 GHz` (stock) | `825 MHz` (+13.8%) | `1.65 GHz` | Recommended max daily OC |
+| `max` | `1.8048 GHz` (stock) | `840 MHz` (+15.9%) | `1.68 GHz` | Thermal / silicon-lottery sensitive |
+| `ultra` | `1.8048 GHz` (stock) | `850 MHz` (+17.2%) | `1.70 GHz` | Experimental / golden-chip only |
 
 ## Upstream Credits
 
