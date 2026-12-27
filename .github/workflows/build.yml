@@ -1,0 +1,119 @@
+name: build-hyperion
+
+on:
+  workflow_dispatch:
+    inputs:
+      boot_url:
+        description: "optional: direct URL to a stock boot.img (or ROM zip). When set, the run also produces a repacked boot .img"
+        required: false
+        default: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - safe
+          - high
+          - max
+          - ultra
+
+    steps:
+      - name: Checkout Hyperion kernel source
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential flex libssl-dev libelf-dev \
+            zip unzip python3 device-tree-compiler \
+            binutils-aarch64-linux-gnu gcc-arm-linux-gnueabi
+
+      - name: Apply overclock profile (${{ matrix.profile }})
+        run: |
+          case "${{ matrix.profile }}" in
+            safe)  OC_LVL="safe" ;;
+            high)  OC_LVL="high" ;;
+            max)   OC_LVL="max" ;;
+            ultra) OC_LVL="max" ;;
+            *)     OC_LVL="${{ matrix.profile }}" ;;
+          esac
+          python3 apply_oc.py . --level "$OC_LVL"
+          python3 patch_oc_tier2.py . --level "${{ matrix.profile }}"
+
+      - name: Fetch AOSP Clang r563880c
+        run: |
+          mkdir -p tc
+          curl -fL --retry 3 -o clang.tar.gz \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android16-qpr2-release/clang-r563880c.tar.gz"
+          tar -xzf clang.tar.gz -C tc
+          rm -f clang.tar.gz
+          "$PWD/tc/bin/clang" --version
+
+      - name: Build Image.gz-dtb (Hyperion Kernel)
+        run: |
+          export PATH="$PWD/tc/bin:$PATH"
+          export LLVM=1
+          export LLVM_IAS=1
+          export CLANG_TRIPLE=aarch64-linux-gnu-
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export LOCALVERSION=
+          export KBUILD_BUILD_USER=ayankarmakar913
+          export KBUILD_BUILD_HOST=Hyperion
+          export KCFLAGS="-O2 -gdwarf-4 -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=enum-conversion -Wno-enum-conversion -Wno-error=strict-prototypes -Wno-strict-prototypes"
+
+          LLVM_TOOLS="CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- EXTRAVERSION="
+          dtc --version
+
+          make O=out ARCH=arm64 $LLVM_TOOLS DTC_EXT=/usr/bin/dtc onclite-perf_defconfig
+
+          scripts/config --file out/.config \
+            --set-str CONFIG_LOCALVERSION "-Hyperion-A13" \
+            --disable CONFIG_LOCALVERSION_AUTO \
+            --disable CONFIG_LOCALVERSION_SHA
+
+          make O=out ARCH=arm64 $LLVM_TOOLS DTC_EXT=/usr/bin/dtc olddefconfig
+          make O=out ARCH=arm64 $LLVM_TOOLS DTC_EXT=/usr/bin/dtc -j"$(nproc)" Image.gz-dtb
+
+      - name: Package AnyKernel3 zip
+        run: |
+          git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git ak3
+          cp anykernel.sh ak3/anykernel.sh
+          cp out/arch/arm64/boot/Image.gz-dtb ak3/Image.gz-dtb
+          ( cd ak3 && zip -r9 "../hyperion-android13-${{ matrix.profile }}.zip" . -x ".git/*" "README.md" "*.zip" )
+          ls -lh "hyperion-android13-${{ matrix.profile }}.zip"
+
+      - name: Fetch stock boot image
+        if: inputs.boot_url != ''
+        run: |
+          curl -fL --retry 3 -o boot-source "${{ inputs.boot_url }}"
+          ls -lh boot-source
+
+      - name: Repack boot image with OC kernel
+        if: inputs.boot_url != ''
+        run: |
+          python3 repack_boot.py \
+            boot-source \
+            out/arch/arm64/boot/Image.gz-dtb \
+            "boot-hyperion-android13-${{ matrix.profile }}.img"
+          ls -lh "boot-hyperion-android13-${{ matrix.profile }}.img"
+
+      - name: Upload AnyKernel3 zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperion-android13-${{ matrix.profile }}-zip
+          path: hyperion-android13-${{ matrix.profile }}.zip
+          if-no-files-found: error
+
+      - name: Upload boot image
+        if: inputs.boot_url != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-hyperion-android13-${{ matrix.profile }}
+          path: boot-hyperion-android13-${{ matrix.profile }}.img
+          if-no-files-found: error
