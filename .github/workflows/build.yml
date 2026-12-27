@@ -35,16 +35,9 @@ jobs:
 
       - name: Apply overclock profile (${{ matrix.profile }})
         run: |
-          case "${{ matrix.profile }}" in
-            safe)  OC_LVL="safe" ;;
-            high)  OC_LVL="high" ;;
-            max)   OC_LVL="max" ;;
-            ultra) OC_LVL="max" ;;
-            *)     OC_LVL="${{ matrix.profile }}" ;;
-          esac
-          python3 apply_oc.py . --level "$OC_LVL"
+          python3 apply_oc.py . --level "${{ matrix.profile }}"
           python3 patch_oc_tier2.py . --level "${{ matrix.profile }}"
-
+          grep '^kernel\.string=' anykernel.sh
       - name: Fetch AOSP Clang r563880c
         run: |
           mkdir -p tc
