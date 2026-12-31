@@ -1,3 +1,4 @@
+#include <linux/state_notifier.h>
 /*
  * Core MDSS framebuffer driver.
  *
@@ -2720,6 +2721,10 @@ static int mdss_fb_blank_sub(int blank_mode, struct fb_info *info,
 	case FB_BLANK_UNBLANK:
 		pr_debug("unblank called. cur pwr state=%d\n", cur_power_state);
 		ret = mdss_fb_blank_unblank(mfd);
+#ifdef CONFIG_STATE_NOTIFIER
+		if (!ret && !mfd->index)
+			state_resume();
+#endif
 		break;
 	case BLANK_FLAG_ULP:
 		req_power_state = MDSS_PANEL_POWER_LP2;
@@ -2758,6 +2763,10 @@ static int mdss_fb_blank_sub(int blank_mode, struct fb_info *info,
 		//gamma_resume = true;
 		pr_debug("blank powerdown called\n");
 		ret = mdss_fb_blank_blank(mfd, req_power_state);
+#ifdef CONFIG_STATE_NOTIFIER
+		if (!ret && !mfd->index)
+			state_suspend();
+#endif
 		break;
 	}
 
