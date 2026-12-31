@@ -1,0 +1,169 @@
+name: apply-remaining-features
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Configure git identity
+        run: |
+          git config --global user.name "ayankarmakar913"
+          git config --global user.email "ayankarmakar913@users.noreply.github.com"
+
+      - name: Apply Batch 1 & Batch 2 across all 3 branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          WORK="$PWD"
+          REPO="https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+
+          # Clone lineage-23.2 once to grab patch_batch2.py (stored temporarily) and exFAT/WireGuard for lineage-20 parity
+          git clone --depth 1 --single-branch -b lineage-23.2 "$REPO" "$WORK/src23"
+          cp "$WORK/src23/.github/patch_batch2.py" "$WORK/patch_batch2.py"
+          python3 -m py_compile "$WORK/patch_batch2.py"
+
+          for BRANCH in lineage-23.2 lineage-24.0 lineage-20; do
+            echo "========================================"
+            echo "Branch: $BRANCH"
+            echo "========================================"
+            if [ "$BRANCH" = "lineage-20" ]; then
+              DEFCONFIG="arch/arm64/configs/onclite-perf_defconfig"
+            else
+              DEFCONFIG="arch/arm64/configs/onc-perf_defconfig"
+            fi
+
+            rm -rf "$WORK/k"
+            git clone --depth 1 --single-branch -b "$BRANCH" "$REPO" "$WORK/k"
+
+            (
+              cd "$WORK/k"
+
+              # --- BATCH 1: In-tree defconfig features ---
+              scripts/config --file "$DEFCONFIG" \
+                -e CONFIG_NETWORK_FILESYSTEMS \
+                -e CONFIG_CIFS -e CONFIG_NFS_FS -e CONFIG_NFS_V3 -e CONFIG_NFS_V4 \
+                -e CONFIG_ZRAM_WRITEBACK -e CONFIG_ZRAM_DEDUP -e CONFIG_ZRAM_MEMORY_TRACKING \
+                -e CONFIG_KSM \
+                -d CONFIG_HZ_100 -d CONFIG_HZ_250 -d CONFIG_HZ_1000 -e CONFIG_HZ_300 \
+                -e CONFIG_WLAN_VENDOR_ATH -e CONFIG_ATH9K_HTC -e CONFIG_CARL9170 \
+                -e CONFIG_WLAN_VENDOR_RALINK -e CONFIG_RT2X00 -e CONFIG_RT2800USB \
+                -e CONFIG_RT2800USB_RT33XX -e CONFIG_RT2800USB_RT35XX -e CONFIG_RT2800USB_RT3573 \
+                -e CONFIG_RT2800USB_RT53XX -e CONFIG_RT2800USB_RT55XX \
+                -e CONFIG_WLAN_VENDOR_REALTEK -e CONFIG_RTL8187 -e CONFIG_RTL8XXXU -e CONFIG_RTL8XXXU_UNTESTED \
+                -e CONFIG_WLAN_VENDOR_MEDIATEK -e CONFIG_MT7601U \
+                -e CONFIG_NLS_CODEPAGE_850 -e CONFIG_NLS_CODEPAGE_852 \
+                -e CONFIG_NLS_CODEPAGE_932 -e CONFIG_NLS_CODEPAGE_949 \
+                -e CONFIG_NLS_ISO8859_15 -e CONFIG_NLS_KOI8_R -e CONFIG_NLS_MAC_ROMAN \
+                -e CONFIG_USB_SERIAL_GENERIC -e CONFIG_USB_SERIAL_CH341 \
+                -e CONFIG_USB_SERIAL_CP210X -e CONFIG_USB_SERIAL_FTDI_SIO \
+                -e CONFIG_USB_SERIAL_PL2303 -e CONFIG_USB_SERIAL_OPTION \
+                -e CONFIG_BT_HIDP -e CONFIG_HID_LOGITECH -e CONFIG_HID_WACOM \
+                -e CONFIG_HID_STEAM -e CONFIG_HID_BATTERY_STRENGTH \
+                -e CONFIG_NETFILTER_XT_TARGET_DSCP -e CONFIG_NETFILTER_XT_TARGET_TCPOPTSTRIP \
+                -e CONFIG_NETFILTER_XT_MATCH_CGROUP -e CONFIG_NETFILTER_XT_MATCH_DEVGROUP \
+                -e CONFIG_NETFILTER_XT_MATCH_L2TP \
+                -e CONFIG_FTRACE -e CONFIG_PROFILING -e CONFIG_AUDIT -e CONFIG_DEBUG_FS \
+                -d CONFIG_TRIM_UNUSED_KSYMS \
+                -d CONFIG_DEBUG_INFO -d CONFIG_SCHEDSTATS -d CONFIG_IPC_LOGGING \
+                -d CONFIG_CPU_FREQ_STAT_DETAILS -d CONFIG_PRINTK_TIME -d CONFIG_SCHED_DEBUG
+
+              git add "$DEFCONFIG"
+              git commit -m "defconfig($BRANCH): Batch 1 (CIFS/NFS, ZRAM writeback/dedup, KSM, HZ_300, USB Wi-Fi, NLS, USB serial, BT_HIDP, HID, netfilter)"
+
+              # --- BATCH 2: Backports & enhancements ---
+              if [ "$BRANCH" = "lineage-20" ]; then
+                # Port exFAT from lineage-23.2 into lineage-20
+                if [ ! -d fs/exfat ] && [ -d "$WORK/src23/fs/exfat" ]; then
+                  cp -a "$WORK/src23/fs/exfat" fs/exfat
+                  if ! grep -q "exfat/Kconfig" fs/Kconfig; then
+                    sed -i '/fs\/fat\/Kconfig/a source "fs/exfat/Kconfig"' fs/Kconfig
+                  fi
+                  if ! grep -q "CONFIG_EXFAT_FS" fs/Makefile; then
+                    echo 'obj-$(CONFIG_EXFAT_FS)		+= exfat/' >> fs/Makefile
+                  fi
+                  scripts/config --file "$DEFCONFIG" -e CONFIG_EXFAT_FS
+                  echo "[batch2] Ported fs/exfat into lineage-20"
+                fi
+                # Port WireGuard from lineage-23.2 into lineage-20
+                if [ ! -d drivers/net/wireguard ] && [ -d "$WORK/src23/drivers/net/wireguard" ]; then
+                  cp -a "$WORK/src23/drivers/net/wireguard" drivers/net/wireguard
+                  if [ -f "$WORK/src23/include/uapi/linux/wireguard.h" ] && [ ! -f include/uapi/linux/wireguard.h ]; then
+                    cp -a "$WORK/src23/include/uapi/linux/wireguard.h" include/uapi/linux/wireguard.h
+                  fi
+                  if ! grep -q "config WIREGUARD" drivers/net/Kconfig; then
+                    awk '/^config WIREGUARD/,/^$/' "$WORK/src23/drivers/net/Kconfig" > /tmp/wg_kc.txt
+                    python3 -c '
+from pathlib import Path
+p = Path("drivers/net/Kconfig")
+s = p.read_text()
+wg = Path("/tmp/wg_kc.txt").read_text()
+if "config WIREGUARD" not in s and wg.strip():
+    s = s.replace("if NET_CORE", "if NET_CORE\n\n" + wg + "\n", 1)
+    p.write_text(s)
+'
+                  fi
+                  if ! grep -q "CONFIG_WIREGUARD" drivers/net/Makefile; then
+                    echo 'obj-$(CONFIG_WIREGUARD) += wireguard/' >> drivers/net/Makefile
+                  fi
+                  scripts/config --file "$DEFCONFIG" -e CONFIG_WIREGUARD
+                  echo "[batch2] Ported drivers/net/wireguard into lineage-20"
+                fi
+              fi
+
+              python3 "$WORK/patch_batch2.py" .
+              scripts/config --file "$DEFCONFIG" -e CONFIG_IOSCHED_ZEN -e CONFIG_STATE_NOTIFIER
+
+              # Remove temporary files on lineage-23.2 only
+              rm -f .github/workflows/apply-remaining-features.yml .github/patch_batch2.py
+
+              git add -A
+              git commit -m "feat($BRANCH): Batch 2 (thermal 95->98C, ZEN iosched, dynamic fsync, state_notifier, lineage-20 exFAT/WireGuard parity)"
+              git push origin "$BRANCH"
+            )
+          done
+
+  test-lto:
+    needs: apply
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - name: Checkout lineage-23.2
+        uses: actions/checkout@v4
+        with:
+          ref: lineage-23.2
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential flex libssl-dev libelf-dev zip unzip python3 device-tree-compiler binutils-aarch64-linux-gnu gcc-arm-linux-gnueabi
+
+      - name: Fetch AOSP Clang r563880c
+        run: |
+          mkdir -p tc
+          curl -fL --retry 3 -o clang.tar.gz "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android16-qpr2-release/clang-r563880c.tar.gz"
+          tar -xzf clang.tar.gz -C tc
+          rm -f clang.tar.gz
+
+      - name: Test CONFIG_LTO_CLANG build
+        run: |
+          export PATH="$PWD/tc/bin:$PATH"
+          export LLVM=1
+          export LLVM_IAS=1
+          export CLANG_TRIPLE=aarch64-linux-gnu-
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export KCFLAGS="-O2 -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types"
+          LLVM_TOOLS="LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip ld-name=lld EXTRAVERSION="
+          make O=out ARCH=arm64 $LLVM_TOOLS DTC_EXT=/usr/bin/dtc onc-perf_defconfig
+          scripts/config --file out/.config -d CONFIG_LTO_NONE -e CONFIG_LTO_CLANG
+          make O=out ARCH=arm64 $LLVM_TOOLS DTC_EXT=/usr/bin/dtc olddefconfig
+          grep -E "CONFIG_LTO_CLANG|CONFIG_LTO_NONE|CONFIG_LD_DEAD_CODE|CONFIG_CFI" out/.config || true
+          make O=out ARCH=arm64 $LLVM_TOOLS DTC_EXT=/usr/bin/dtc -j"$(nproc)" Image.gz-dtb
