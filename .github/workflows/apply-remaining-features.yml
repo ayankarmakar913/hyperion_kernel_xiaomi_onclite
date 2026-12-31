@@ -99,15 +99,7 @@ jobs:
                   fi
                   if ! grep -q "config WIREGUARD" drivers/net/Kconfig; then
                     awk '/^config WIREGUARD/,/^$/' "$WORK/src23/drivers/net/Kconfig" > /tmp/wg_kc.txt
-                    python3 -c '
-from pathlib import Path
-p = Path("drivers/net/Kconfig")
-s = p.read_text()
-wg = Path("/tmp/wg_kc.txt").read_text()
-if "config WIREGUARD" not in s and wg.strip():
-    s = s.replace("if NET_CORE", "if NET_CORE\n\n" + wg + "\n", 1)
-    p.write_text(s)
-'
+                    python3 -c 'from pathlib import Path; p=Path("drivers/net/Kconfig"); s=p.read_text(); wg=Path("/tmp/wg_kc.txt").read_text(); p.write_text(s.replace("if NET_CORE", "if NET_CORE\n\n" + wg + "\n", 1)) if ("config WIREGUARD" not in s and wg.strip()) else None'
                   fi
                   if ! grep -q "CONFIG_WIREGUARD" drivers/net/Makefile; then
                     echo 'obj-$(CONFIG_WIREGUARD) += wireguard/' >> drivers/net/Makefile
