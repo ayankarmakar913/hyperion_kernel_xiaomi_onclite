@@ -869,6 +869,12 @@ source "drivers/misc/genwqe/Kconfig"
 source "drivers/misc/echo/Kconfig"
 source "drivers/misc/cxl/Kconfig"
 source "drivers/misc/fpr_FingerprintCard/Kconfig"
+config STATE_NOTIFIER
+	bool "State Notifier"
+	default y
+	help
+	  Lightweight screen on/off notification framework.
+
 endmenu
 
 config OKL4_LINK_SHBUF

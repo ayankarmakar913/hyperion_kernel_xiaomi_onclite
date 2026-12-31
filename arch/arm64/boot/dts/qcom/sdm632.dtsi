@@ -257,7 +257,7 @@
 
 		trips {
 			sdm632_gpu_trip0: gpu-trip0 {
-				temperature = <95000>;
+				temperature = <98000>;
 				hysteresis = <0>;
 				type = "passive";
 			};
@@ -279,7 +279,7 @@
 
 		trips {
 			sdm632_cpu_trip:cpu-trip {
-				temperature = <95000>;
+				temperature = <98000>;
 				hysteresis = <0>;
 				type = "passive";
 			};
