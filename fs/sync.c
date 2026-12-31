@@ -180,8 +180,66 @@ SYSCALL_DEFINE1(syncfs, int, fd)
  * @datasync is set only metadata needed to access modified file data is
  * written.
  */
+/* Hyperion toggleable / dynamic fsync (default enabled = safe) */
+#include <linux/kobject.h>
+#include <linux/moduleparam.h>
+bool fsync_enabled = true;
+module_param_named(fsync_enabled, fsync_enabled, bool, 0664);
+
+static ssize_t dyn_fsync_active_show(struct kobject *kobj,
+				     struct kobj_attribute *attr, char *buf)
+{
+	return sprintf(buf, "%u\n", fsync_enabled ? 1 : 0);
+}
+
+static ssize_t dyn_fsync_active_store(struct kobject *kobj,
+				      struct kobj_attribute *attr,
+				      const char *buf, size_t count)
+{
+	unsigned int val;
+
+	if (kstrtouint(buf, 10, &val))
+		return -EINVAL;
+	fsync_enabled = !!val;
+	return count;
+}
+
+static struct kobj_attribute dyn_fsync_active_attr =
+	__ATTR(Dyn_fsync_active, 0664, dyn_fsync_active_show,
+	       dyn_fsync_active_store);
+
+static struct attribute *dyn_fsync_attrs[] = {
+	&dyn_fsync_active_attr.attr,
+	NULL,
+};
+
+static struct attribute_group dyn_fsync_attr_group = {
+	.attrs = dyn_fsync_attrs,
+};
+
+static struct kobject *dyn_fsync_kobj;
+
+static int __init dyn_fsync_init(void)
+{
+	int ret;
+
+	dyn_fsync_kobj = kobject_create_and_add("dyn_fsync", kernel_kobj);
+	if (!dyn_fsync_kobj)
+		return -ENOMEM;
+	ret = sysfs_create_group(dyn_fsync_kobj, &dyn_fsync_attr_group);
+	if (ret)
+		kobject_put(dyn_fsync_kobj);
+	pr_info("dyn_fsync: initialized (fsync_enabled=%d)\n", fsync_enabled);
+	return ret;
+}
+late_initcall(dyn_fsync_init);
+/* End dynamic fsync */
+
 int vfs_fsync_range(struct file *file, loff_t start, loff_t end, int datasync)
 {
+	if (!fsync_enabled)
+		return 0;
+
 	struct inode *inode = file->f_mapping->host;
 
 	if (!file->f_op->fsync)
